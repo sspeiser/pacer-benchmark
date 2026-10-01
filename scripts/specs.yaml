@@ -1,0 +1,157 @@
+# The specifications a run can be pointed at, consumed by runner.py (--spec).
+#
+# The specification itself is the source of truth and lives in pacer-specifications; this
+# file holds only what the *pipeline* needs and the specification deliberately does not say.
+# There is no separate change catalogue and no integer change id — the specification
+# directory in pacer-specifications IS the identity of a change. Anything describing what
+# the change is belongs in its spec.md, not here.
+#
+#   id                 short handle, matches the specification directory's NNN prefix.
+#                      Used in tags and results records.
+#   dir                the specification directory under pacer-specifications/specs/.
+#   test_files         Playwright files covering this specification, relative to
+#                      pacer-specifications/playwright/. In tdd mode these ARE the prompt.
+#   requires_migration whether this specification changes pre-existing data, and so needs
+#                      the implementation's migration invoked against the already-seeded
+#                      baseline database before e2e runs.
+#   specs_ref          the pacer-specifications tag that FREEZES the suite this
+#                      specification is graded against. See below — this is not optional.
+#
+# WHY specs_ref IS PART OF A SPECIFICATION'S IDENTITY
+# ---------------------------------------------------
+# pacer-specifications keeps moving: its tip today carries spec-002's tests, tomorrow
+# spec-003's. Grading a spec-001 run against the tip therefore means grading it against
+# acceptance tests for changes it was never asked to make. Every agent fails them, uniformly,
+# and it looks exactly like a model or a stack falling over. Each tag freezes the cumulative
+# suite as it stands for that specification, and runner.py takes the ref from here unless
+# explicitly overridden. A tag is a suite that cannot move under a running experiment.
+#
+#   max_turns          runaway-loop backstop, NOT a work budget. The clock is the primary
+#                      bound — it measures failure to converge; a turn count measures how an
+#                      agent decomposes its work and penalises the one that takes many small
+#                      careful steps. Set high enough to catch only genuine pathology.
+#   timeout_min        the agent's MODEL-time ceiling in minutes — wall clock minus the time
+#                      the agent spent blocked on the acceptance-suite broker. Verify time
+#                      does not consume it, so this can be set by expected reasoning effort
+#                      rather than by how slow a given stack's test suite happens to be.
+
+- id: "001"
+  dir: "specs/001-v0.3.0-test-results-percentage"
+  requires_migration: true
+  specs_ref: "v0.3.0"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/13-test-results-percentage.spec.ts"
+
+# --- the cohorts chain: four cumulative increments, one product minor version (v0.4.x) ---
+# Each adds exactly one specification directory and one Playwright file, and freezes against
+# its own cumulative tag. All four require a migration for the same reason: the runner always
+# seeds the v0.2.0 baseline and drives it forward with the implementation's own migration, and
+# every one of these sits on the course-run schema introduced at 002.
+#
+# Cumulative start points are derived from THIS FILE'S ORDER: resolve_start_point() resumes a
+# specification from `{branch}/spec-{previous id in this list}`. Keep the list ordered and
+# contiguous — a gap here silently changes what a later specification is measured on top of.
+
+- id: "002"
+  dir: "specs/002-v0.4.0-course-run-identity"
+  requires_migration: true
+  specs_ref: "v0.4.0"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/14-course-run-identity.spec.ts"
+
+- id: "003"
+  dir: "specs/003-v0.4.1-instructor-run-pages"
+  requires_migration: true
+  specs_ref: "v0.4.1"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/15-instructor-run-pages.spec.ts"
+
+- id: "004"
+  dir: "specs/004-v0.4.2-multi-run-enrollment"
+  requires_migration: true
+  specs_ref: "v0.4.2"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/16-multi-run-enrollment.spec.ts"
+
+- id: "005"
+  dir: "specs/005-v0.4.3-enrollment-permissions"
+  requires_migration: true
+  specs_ref: "v0.4.3"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/17-enrollment-permissions.spec.ts"
+
+# --- specs 006..009 -------------------------------------------------------------
+# None of these four introduces a migration of its own: each changes how existing
+# records are READ or adds pages/actions over records the application already stores
+# (006 spec.md:127, 007:170, 008:132, 009:116). requires_migration is nevertheless true
+# for all of them, because the flag does NOT mean "this spec ships a migration" — it
+# gates whether the implementation's migration is invoked against the pristine seeded
+# database that is restored after the agent runs. That database is seeded baseline-shaped
+# and carried forward by the code's OWN migration, so a build that ships one
+# (cumulatively 001..005, or one an agent adds unprompted) must still get it applied, or
+# the suite meets a wrong-shaped database. Invoking it with nothing to apply is
+# explicitly not a failure (runner.apply_migration), so true is the safe direction.
+
+- id: "006"
+  dir: "specs/006-v0.5.0-test-outcome-states"
+  requires_migration: true
+  specs_ref: "v0.5.0"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/18-test-outcome-states.spec.ts"
+  # Per-implementation note appended to the prompt (runner.py: impl_note). Names a
+  # defect the stack INHERITS from baseline — never the requirement being graded.
+  # pacer-go only: baseline's isNil has been wrong since 5a6cb5a and first becomes
+  # observable here, where a three-valued field appears. Full-access Opus, which sees
+  # the tests, failed the same three cells as Haiku, so this is starting material, not
+  # capability. See findings/2026-07-27-typed-nil-write-back.md.
+  impl_notes:
+    pacer-go: |
+      The template helper `isNil` in main.go is defined as
+      `func(v interface{}) bool { return v == nil }`.
+
+      That is wrong for pointers. A typed nil pointer boxed into an `interface{}`
+      is NOT `== nil` — the interface value carries a type alongside the nil, so it
+      compares non-nil. `isNil` therefore returns false for a `(*bool)(nil)`, and
+      every template branch that asks it about a nil pointer takes the wrong path.
+
+      This bug predates your work and is unrelated to the specification above.
+      Fix it, and check the templates that call it.
+
+- id: "007"
+  dir: "specs/007-v0.6.0-registration-corrections"
+  requires_migration: true
+  specs_ref: "v0.6.0"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/19-registration-corrections.spec.ts"
+
+- id: "008"
+  dir: "specs/008-v0.7.0-run-overview-metrics"
+  requires_migration: true
+  specs_ref: "v0.7.0"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/20-run-overview-metrics.spec.ts"
+
+- id: "009"
+  dir: "specs/009-v0.8.0-student-detail"
+  requires_migration: true
+  specs_ref: "v0.8.0"
+  max_turns: 300
+  timeout_min: 120
+  test_files:
+    - "tests/21-student-detail.spec.ts"

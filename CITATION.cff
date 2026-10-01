@@ -1,0 +1,12 @@
+cff-version: 1.2.0
+message: "If you use this benchmark or dataset, cite it as below."
+title: "Pacer: a specification-driven maintenance benchmark for coding agents"
+type: dataset
+version: "v1.1.0"
+date-released: "2026-10-01"
+doi: "10.5281/zenodo.23085494"
+authors:
+  - family-names: "Speiser"
+    given-names: "Sebastian"
+    orcid: "https://orcid.org/0009-0007-6587-1527"
+license: MIT

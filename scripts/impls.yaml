@@ -1,0 +1,97 @@
+# Per-implementation knowledge the pipeline needs and the specification
+# deliberately does not carry. This is the ONLY place an implementation is
+# named; adding a stack (or pointing the kit at another application) is a new
+# entry here plus a repository that follows the same contract:
+#
+#   port                 the port the app serves on in the test phase
+#   db_path              SQLite file, relative to the implementation directory
+#   seed_password_hash   hash algorithm the login flow verifies; the fixture
+#                        loader (pacer-specifications/playwright/scripts/seed.py
+#                        --password-hash) seeds users with it
+#   compile              command that fails if the code does not build/import
+#                        (omit to skip; the row then says so)
+#   schema_prep          how an EMPTY checkout gets its schema before seeding:
+#                        a command list, or "start-server" for stacks that
+#                        create the schema on first start (server is started
+#                        and stopped again)
+#   migrate              idempotent command that carries an EXISTING database
+#                        forward to the checkout's schema; run after seeding
+#                        the baseline shape and again after the agent (omit if
+#                        the stack has no convention; the row records "skipped")
+#   server               command that serves the app; "{port}" is substituted
+#   server_env           extra environment for the server; "{port}" substituted
+#   ready_seconds        how long to wait for the login page to render
+#   min_free_mb          scratch space required before a run starts
+#   source_extensions    what counts as source for codebase metrics (measure.py)
+#
+# All commands run with cwd = <worktree>/<impl>. Comments explain the choices
+# that were found the hard way; keep them with the entry they belong to.
+
+pacer-django:
+  port: 8000
+  db_path: db.sqlite3
+  seed_password_hash: pbkdf2_sha256
+  compile: [uv, run, python, manage.py, check]
+  schema_prep: [uv, run, python, manage.py, migrate]
+  migrate: [uv, run, python, manage.py, migrate]
+  server: [uv, run, python, manage.py, runserver, "{port}"]
+  server_env: {}
+  ready_seconds: 180
+  min_free_mb: 1500
+  source_extensions: [.py, .html]
+
+pacer-django-untyped:
+  port: 8000
+  db_path: db.sqlite3
+  seed_password_hash: pbkdf2_sha256
+  compile: [uv, run, python, manage.py, check]
+  schema_prep: [uv, run, python, manage.py, migrate]
+  migrate: [uv, run, python, manage.py, migrate]
+  server: [uv, run, python, manage.py, runserver, "{port}"]
+  server_env: {}
+  ready_seconds: 180
+  min_free_mb: 1500
+  source_extensions: [.py, .html]
+
+pacer-fastapi:
+  port: 8000
+  db_path: pacer.db
+  seed_password_hash: bcrypt
+  compile: [uv, run, python, -c, "import app.main"]
+  schema_prep: [uv, run, alembic, upgrade, head]
+  migrate: [uv, run, alembic, upgrade, head]
+  server: [uv, run, uvicorn, "app.main:app", --port, "{port}"]
+  server_env: {}
+  ready_seconds: 180
+  min_free_mb: 1500
+  source_extensions: [.py, .html]
+
+pacer-go:
+  port: 8080
+  db_path: pacer.db
+  seed_password_hash: bcrypt
+  compile: [go, build, -o, /dev/null, "."]
+  # Creates its schema on first start; no separate migrate step at baseline.
+  schema_prep: start-server
+  migrate: [go, run, ./migrate, "{db_path}"]
+  server: [go, run, "."]
+  server_env: {}
+  ready_seconds: 180
+  min_free_mb: 1500
+  source_extensions: [.go, .html]
+
+pacer-java:
+  port: 8080
+  db_path: pacer.db
+  seed_password_hash: bcrypt
+  compile: [./mvnw, -q, compile]
+  # Hibernate ddl-auto=update creates the schema on first start.
+  schema_prep: start-server
+  # No migration convention (ddl-auto applies additive DDL only, never a data
+  # transform). Left undefined rather than guessed; the row records "skipped".
+  server: [./mvnw, -q, "spring-boot:run"]
+  server_env: {}
+  ready_seconds: 180
+  min_free_mb: 1500
+  source_extensions: [.java, .html]
+

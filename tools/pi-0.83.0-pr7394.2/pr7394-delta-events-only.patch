@@ -1,0 +1,168 @@
+diff --git a/packages/coding-agent/src/index.ts b/packages/coding-agent/src/index.ts
+index e223d314..9d2f2312 100644
+--- a/packages/coding-agent/src/index.ts
++++ b/packages/coding-agent/src/index.ts
+@@ -329,6 +329,7 @@ export { type MainOptions, main } from "./main.ts";
+ export {
+ 	InteractiveMode,
+ 	type InteractiveModeOptions,
++	type JsonAgentSessionEvent,
+ 	type ModelInfo,
+ 	type PrintModeOptions,
+ 	RpcClient,
+diff --git a/packages/coding-agent/src/modes/index.ts b/packages/coding-agent/src/modes/index.ts
+index 732aee55..ce860b07 100644
+--- a/packages/coding-agent/src/modes/index.ts
++++ b/packages/coding-agent/src/modes/index.ts
+@@ -3,6 +3,7 @@
+  */
+ 
+ export { InteractiveMode, type InteractiveModeOptions } from "./interactive/interactive-mode.ts";
++export type { JsonAgentSessionEvent } from "./json-event.ts";
+ export { type PrintModeOptions, runPrintMode } from "./print-mode.ts";
+ export { type ModelInfo, RpcClient, type RpcClientOptions, type RpcEventListener } from "./rpc/rpc-client.ts";
+ export { runRpcMode } from "./rpc/rpc-mode.ts";
+diff --git a/packages/coding-agent/src/modes/print-mode.ts b/packages/coding-agent/src/modes/print-mode.ts
+index ca63157b..597efd78 100644
+--- a/packages/coding-agent/src/modes/print-mode.ts
++++ b/packages/coding-agent/src/modes/print-mode.ts
+@@ -9,6 +9,7 @@
+ import type { AssistantMessage, ImageContent } from "@earendil-works/pi-ai";
+ import type { AgentSessionRuntime } from "../core/agent-session-runtime.ts";
+ import { flushRawStdout, writeRawStdout } from "../core/output-guard.ts";
++import { toJsonEvent } from "./json-event.ts";
+ import { killTrackedDetachedChildren } from "../utils/shell.ts";
+ 
+ /**
+@@ -103,7 +104,7 @@ export async function runPrintMode(runtimeHost: AgentSessionRuntime, options: Pr
+ 		unsubscribe?.();
+ 		unsubscribe = session.subscribe((event) => {
+ 			if (mode === "json") {
+-				writeRawStdout(`${JSON.stringify(event)}\n`);
++				writeRawStdout(`${JSON.stringify(toJsonEvent(event))}\n`);
+ 			}
+ 		});
+ 	};
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-client.ts b/packages/coding-agent/src/modes/rpc/rpc-client.ts
+index 79cd7f2f..a4cc4b20 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-client.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-client.ts
+@@ -7,10 +7,11 @@
+ import { type ChildProcess, spawn } from "node:child_process";
+ import type { AgentMessage, ThinkingLevel } from "@earendil-works/pi-agent-core";
+ import type { ImageContent } from "@earendil-works/pi-ai";
+-import type { AgentSessionEvent, SessionStats } from "../../core/agent-session.ts";
++import type { SessionStats } from "../../core/agent-session.ts";
+ import type { BashResult } from "../../core/bash-executor.ts";
+ import type { CompactionResult } from "../../core/compaction/index.ts";
+ import type { SessionEntry, SessionTreeNode } from "../../core/session-manager.ts";
++import type { JsonAgentSessionEvent } from "../json-event.ts";
+ import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.ts";
+ import type { RpcCommand, RpcResponse, RpcSessionState, RpcSlashCommand } from "./rpc-types.ts";
+ 
+@@ -46,7 +47,7 @@ export interface ModelInfo {
+ 	reasoning: boolean;
+ }
+ 
+-export type RpcEventListener = (event: AgentSessionEvent) => void;
++export type RpcEventListener = (event: JsonAgentSessionEvent) => void;
+ 
+ // ============================================================================
+ // RPC Client
+@@ -472,9 +473,9 @@ export class RpcClient {
+ 	/**
+ 	 * Collect events until agent becomes idle.
+ 	 */
+-	collectEvents(timeout = 60000): Promise<AgentSessionEvent[]> {
++	collectEvents(timeout = 60000): Promise<JsonAgentSessionEvent[]> {
+ 		return new Promise((resolve, reject) => {
+-			const events: AgentSessionEvent[] = [];
++			const events: JsonAgentSessionEvent[] = [];
+ 			const timer = setTimeout(() => {
+ 				unsubscribe();
+ 				reject(new Error(`Timeout collecting events. Stderr: ${this.stderr}`));
+@@ -494,7 +495,7 @@ export class RpcClient {
+ 	/**
+ 	 * Send prompt and wait for completion, returning all events.
+ 	 */
+-	async promptAndWait(message: string, images?: ImageContent[], timeout = 60000): Promise<AgentSessionEvent[]> {
++	async promptAndWait(message: string, images?: ImageContent[], timeout = 60000): Promise<JsonAgentSessionEvent[]> {
+ 		const eventsPromise = this.collectEvents(timeout);
+ 		await this.prompt(message, images);
+ 		return eventsPromise;
+@@ -518,7 +519,7 @@ export class RpcClient {
+ 
+ 			// Otherwise it's an event
+ 			for (const listener of this.eventListeners) {
+-				listener(data as AgentSessionEvent);
++				listener(data as JsonAgentSessionEvent);
+ 			}
+ 		} catch {
+ 			// Ignore non-JSON lines
+diff --git a/packages/coding-agent/src/modes/rpc/rpc-mode.ts b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+index c6db8c3a..a2e2e65d 100644
+--- a/packages/coding-agent/src/modes/rpc/rpc-mode.ts
++++ b/packages/coding-agent/src/modes/rpc/rpc-mode.ts
+@@ -27,6 +27,7 @@ import {
+ } from "../../core/output-guard.ts";
+ import { killTrackedDetachedChildren } from "../../utils/shell.ts";
+ import { type Theme, theme } from "../interactive/theme/theme.ts";
++import { toJsonEvent } from "../json-event.ts";
+ import { attachJsonlLineReader, serializeJsonLine } from "./jsonl.ts";
+ import type {
+ 	RpcCommand,
+@@ -352,7 +353,7 @@ export async function runRpcMode(runtimeHost: AgentSessionRuntime): Promise<neve
+ 		unsubscribe?.();
+ 		unsubscribeBackpressure?.();
+ 		unsubscribe = session.subscribe((event) => {
+-			output(event);
++			output(toJsonEvent(event));
+ 			if (event.type === "agent_settled") {
+ 				void checkShutdownRequested();
+ 			}
+diff --git a/packages/coding-agent/src/modes/json-event.ts b/packages/coding-agent/src/modes/json-event.ts
+new file mode 100644
+index 00000000..6cff8ebf
+--- /dev/null
++++ b/packages/coding-agent/src/modes/json-event.ts
+@@ -0,0 +1,40 @@
++import type { AgentSessionEvent } from "../core/agent-session.ts";
++
++type WithoutPartial<T> = T extends { partial: unknown } ? Omit<T, "partial"> : T;
++
++type ToJsonEvent<T> = T extends {
++	type: "message_update";
++	assistantMessageEvent: infer TAssistantMessageEvent;
++}
++	? {
++			type: "message_update";
++			assistantMessageEvent: WithoutPartial<TAssistantMessageEvent>;
++		}
++	: T;
++
++/** Session event shape emitted by the JSON and RPC stdout protocols. */
++export type JsonAgentSessionEvent = ToJsonEvent<AgentSessionEvent>;
++
++type MessageUpdateEvent = Extract<AgentSessionEvent, { type: "message_update" }>;
++type JsonMessageUpdateEvent = Extract<JsonAgentSessionEvent, { type: "message_update" }>;
++
++/**
++ * Remove cumulative assistant snapshots from streaming wire events.
++ * `message_start` provides the initial message, deltas build it, and
++ * `message_end` provides the final authoritative message.
++ */
++export function toJsonEvent(event: MessageUpdateEvent): JsonMessageUpdateEvent;
++export function toJsonEvent(event: AgentSessionEvent): JsonAgentSessionEvent;
++export function toJsonEvent(event: AgentSessionEvent): JsonAgentSessionEvent {
++	if (event.type !== "message_update") {
++		return event;
++	}
++
++	const assistantMessageEvent = event.assistantMessageEvent;
++	if (!("partial" in assistantMessageEvent)) {
++		return { type: "message_update", assistantMessageEvent };
++	}
++
++	const { partial: _partial, ...deltaEvent } = assistantMessageEvent;
++	return { type: "message_update", assistantMessageEvent: deltaEvent };
++}

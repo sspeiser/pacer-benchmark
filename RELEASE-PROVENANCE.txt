@@ -1,0 +1,6 @@
+Release v1.1.0 (profile v1.1.0.yaml; public specs 001, 002, 003, 004, 005, 006, 007, 008, 009; P4 treatments withheld).
+This release is a curated export of a private campaign repository.
+Exported from private commit: 32b280f6503d0926fde14717d76e7db540c0727a
+Manifest: MANIFEST.yaml
+Every dataset row carries the private `experiments_commit` that produced it; the export does not include that history.
+secret scan: gitleaks 8.30.1 clean over the export directory, the history of pacer-architectures.bundle, the history of pacer-specifications.bundle

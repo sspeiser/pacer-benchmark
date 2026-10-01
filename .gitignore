@@ -1,0 +1,15 @@
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+.DS_Store
+*.log
+
+# Raw per-run harness transcripts written by a local run; the released archive
+# is distributed separately (see README, log archive).
+logs/
+
+# Runner state and reports; regenerate, do not track.
+.pipeline.lock
+results/log-scan.jsonl
+companions/
